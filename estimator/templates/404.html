@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}ไม่พบหน้า{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>ไม่พบรายการนี้</h1>
+  <p><a href="{{ url_for('home') }}">กลับหน้ารายการโครงการ</a></p>
+</section>
+{% endblock %}

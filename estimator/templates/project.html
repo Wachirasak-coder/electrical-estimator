@@ -1,0 +1,517 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} — Electrical Estimator{% endblock %}
+{% block body %}
+{% if project.is_sample %}<p class="banner">โครงการตัวอย่าง ตัวเลขเป็นตัวเลขสมมติ ไม่ใช่ใบเสนอราคาจริง</p>{% endif %}
+<section class="card">
+  <h1>{{ project.name }}</h1>
+  <p class="muted">{{ project.client }} · {{ project.location }} · ยื่นซอง {{ project.bid_date }}</p>
+  <p id="done-count">ทำแล้ว {{ done_count }} จาก 10 ขั้น</p>
+  <div class="totals">
+    <div>ต้นทุนรวม<strong id="cost-total">{{ totals.cost_total|money }}</strong></div>
+    <div>ราคาก่อน VAT<strong>{{ totals.active_before_vat|money }}</strong></div>
+    <div>รวมทั้งสิ้น<strong id="grand-total">{{ totals.active_grand|money }}</strong></div>
+  </div>
+  <ol class="progress">
+    {% for number, label in steps %}
+      <li class="{{ 'done' if flags[number] else '' }}"><a href="#step-{{ number }}">{{ number }} {{ label }}</a></li>
+    {% endfor %}
+  </ol>
+  <form method="post" action="{{ url_for('save_header', pid=project.id) }}" class="grid">
+    <label>ชื่อโครงการ <input name="name" value="{{ project.name }}" required></label>
+    <label>ลูกค้า <input name="client" value="{{ project.client }}"></label>
+    <label>วันยื่นซอง <input name="bid_date" value="{{ project.bid_date }}"></label>
+    <label>สถานที่ <input name="location" value="{{ project.location }}"></label>
+    <label>หมายเหตุ <input name="notes" value="{{ project.notes }}"></label>
+    <button type="submit">บันทึกหัวโครงการ</button>
+  </form>
+</section>
+
+<section class="step" id="step-1">
+  <h2>1. รับเอกสาร</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>ประเภท</th><th>ชื่อ</th><th>Revision</th><th>ไฟล์</th><th></th></tr></thead>
+      <tbody>
+        {% for item in documents %}
+          <tr>
+            <td>{{ item.doc_type }}</td>
+            <td>{{ item.title }}<div class="muted">{{ item.notes }}</div></td>
+            <td>{{ item.revision }}</td>
+            <td>{% if item.stored_path %}<a href="{{ url_for('download_document', pid=project.id, item_id=item.id) }}">{{ item.file_name }}</a>{% else %}ไม่มีไฟล์{% endif %}</td>
+            <td><form method="post" action="{{ url_for('delete_document', pid=project.id, item_id=item.id) }}"><button class="danger" onclick="return confirm('ลบเอกสารนี้หรือไม่')">ลบ</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="{{ url_for('add_document', pid=project.id) }}" enctype="multipart/form-data" class="grid">
+    <label>ประเภท
+      <select name="doc_type">{% for item in doc_types %}<option>{{ item }}</option>{% endfor %}</select>
+    </label>
+    <label>ชื่อเอกสาร <input name="title" required></label>
+    <label>Revision <input name="revision"></label>
+    <label>ไฟล์ <input type="file" name="file"></label>
+    <label>หมายเหตุ <input name="notes"></label>
+    <button type="submit">เพิ่มเอกสาร</button>
+  </form>
+</section>
+
+<section class="step" id="step-2">
+  <h2>2. ขอบเขตงาน</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>รายการ</th><th>สถานะ</th><th>ผู้รับผิดชอบ</th><th>เงื่อนไข</th><th></th></tr></thead>
+      <tbody>
+        {% for item in scopes %}
+          <tr>
+            <td>{{ item.description }}</td>
+            <td>
+              {% if item.in_scope %}ในขอบเขต{% else %}นอกขอบเขต{% endif %}
+              {% if item.is_exclusion %} · ข้อยกเว้น{% endif %}
+              {% if item.is_clarification %} · คำชี้แจง{% endif %}
+            </td>
+            <td>{{ item.responsible }}</td>
+            <td>{{ item.condition_text }}</td>
+            <td><form method="post" action="{{ url_for('delete_scope', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="{{ url_for('add_scope', pid=project.id) }}" class="grid">
+    <label>รายการ <input name="description" required></label>
+    <label>อยู่ในขอบเขต
+      <select name="in_scope"><option value="1">ในขอบเขต</option><option value="0">นอกขอบเขต</option></select>
+    </label>
+    <label>ผู้รับผิดชอบ
+      <select name="responsible">{% for item in responsible %}<option>{{ item }}</option>{% endfor %}</select>
+    </label>
+    <label>เงื่อนไข <input name="condition_text"></label>
+    <label class="inline"><input type="checkbox" name="is_exclusion"> ข้อยกเว้นที่จะพิมพ์ในใบเสนอราคา</label>
+    <label class="inline"><input type="checkbox" name="is_clarification"> คำชี้แจง</label>
+    <button type="submit">เพิ่มขอบเขต</button>
+  </form>
+</section>
+
+<section class="step" id="step-3">
+  <h2>3. ตรวจแบบและ RFI</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>เลขแบบ</th><th>ชื่อ</th><th>Rev</th><th>วันที่</th><th>ข้อขัดแย้ง</th><th></th></tr></thead>
+      <tbody>
+        {% for item in drawings %}
+          <tr>
+            <td>{{ item.number }}</td>
+            <td>{{ item.title }}<div class="muted">{{ item.legend_note }}</div></td>
+            <td>{{ item.revision }}</td>
+            <td>{{ item.draw_date }}</td>
+            <td>{{ item.conflict_note }}</td>
+            <td><form method="post" action="{{ url_for('delete_drawing', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="{{ url_for('add_drawing', pid=project.id) }}" class="grid">
+    <label>เลขแบบ <input name="number" required></label>
+    <label>ชื่อแบบ <input name="title"></label>
+    <label>Revision <input name="revision"></label>
+    <label>วันที่ <input name="draw_date" type="date"></label>
+    <label>ตำนานแบบ / โน้ต <input name="legend_note"></label>
+    <label>ข้อขัดแย้งแบบ-Spec-BOQ <input name="conflict_note"></label>
+    <button type="submit">เพิ่มแบบ</button>
+  </form>
+  <h3>RFI</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>คำถาม</th><th>สถานะ</th><th>คำตอบ</th><th></th></tr></thead>
+      <tbody>
+        {% for item in rfis %}
+          <tr>
+            <td>{{ item.question }}</td>
+            <td>{% if item.status == 'answered' %}ตอบแล้ว{% else %}เปิดอยู่{% endif %}</td>
+            <td>{{ item.answer }}</td>
+            <td><form method="post" action="{{ url_for('delete_rfi', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="{{ url_for('add_rfi', pid=project.id) }}" class="grid">
+    <label>แบบที่เกี่ยวข้อง
+      <select name="drawing_id">
+        <option value="">ไม่ระบุ</option>
+        {% for item in drawings %}<option value="{{ item.id }}">{{ item.number }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>คำถาม <input name="question" required></label>
+    <label>สถานะ
+      <select name="status"><option value="open">เปิดอยู่</option><option value="answered">ตอบแล้ว</option></select>
+    </label>
+    <label>คำตอบ <input name="answer"></label>
+    <button type="submit">บันทึก RFI</button>
+  </form>
+</section>
+
+<section class="step" id="step-4">
+  <h2>4. หมวดงาน</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>หมวด</th><th>ชื่อไทย</th><th></th></tr></thead>
+      <tbody>
+        {% for item in categories %}
+          <tr>
+            <td>{{ item.name }}</td>
+            <td>{{ item.name_th }}</td>
+            <td><form method="post" action="{{ url_for('delete_category', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="{{ url_for('add_category', pid=project.id) }}" class="grid">
+    <label>ชื่อหมวด <input name="name" required placeholder="Lightning Protection"></label>
+    <label>ชื่อไทย <input name="name_th"></label>
+    <button type="submit">เพิ่มหมวด</button>
+  </form>
+</section>
+
+<section class="step" id="step-5">
+  <h2>5. ถอดปริมาณ</h2>
+  <p class="muted">ปริมาณสั่งซื้อ = จำนวน × (1 + ของเผื่อ%) + ความยาวเผื่อเข้าตู้ สูตรกรอกได้เฉพาะตัวเลขและ + − * /</p>
+  <p><a href="{{ url_for('boq_template') }}">ดาวน์โหลดแบบฟอร์ม Excel</a></p>
+  <form method="post" action="{{ url_for('import_takeoff', pid=project.id) }}" enctype="multipart/form-data" class="inline">
+    <input type="file" name="file" accept=".xlsx" required>
+    <button type="submit">นำเข้า Excel</button>
+  </form>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>หมวด</th><th>รายการ</th><th>จำนวน</th><th>สั่งซื้อ</th><th class="num">ค่าวัสดุ</th><th class="num">ค่าแรง</th></tr>
+      </thead>
+      <tbody>
+        {% for line in summary.lines %}
+          <tr>
+            <td>{{ line.category }}</td>
+            <td>{{ line.description }} <span class="muted">{{ line.material_code }}</span></td>
+            <td>{{ line.quantity|qty }} {{ line.unit }}</td>
+            <td>{{ line.order_qty|qty }}</td>
+            <td class="num">{{ line.material_cost|money }}</td>
+            <td class="num">{{ line.labor_cost|money }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% for line in summary.lines %}
+    <form class="line-card grid" method="post" action="{{ url_for('save_takeoff', pid=project.id) }}">
+      <input type="hidden" name="line_id" value="{{ line.id }}">
+      <label>หมวด
+        <select name="category_id">
+          <option value="">ไม่ระบุ</option>
+          {% for item in categories %}
+            <option value="{{ item.id }}" {% if item.id == line.category_id %}selected{% endif %}>{{ item.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>รายการ <input name="description" value="{{ line.description }}" required></label>
+      <label>หน่วย <input name="unit" value="{{ line.unit }}" required></label>
+      <label>จำนวน <input name="quantity" value="{{ line.quantity }}"></label>
+      <label>สูตร <input name="formula" value="{{ line.formula }}" placeholder="12*8+4"></label>
+      <label>รหัสวัสดุ <input name="material_code" value="{{ line.material_code }}"></label>
+      <label>ของเผื่อ % <input name="waste_pct" value="{{ line.waste_pct }}"></label>
+      <label>เผื่อเข้าตู้ <input name="makeup_qty" value="{{ line.makeup_qty }}"></label>
+      <label>ชั้น/โซน <input name="floor_zone" value="{{ line.floor_zone }}"></label>
+      <label>อ้างอิงแบบ <input name="ref_drawing" value="{{ line.ref_drawing }}"></label>
+      <label>โหมดแรง
+        <select name="labor_mode">
+          {% for key, label in labor_modes %}
+            <option value="{{ key }}" {% if line.labor_mode == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>แรงต่อหน่วย <input name="labor_unit" value="{{ line.labor_unit }}"></label>
+      <label>ความยาก <input name="difficulty" value="{{ line.difficulty }}"></label>
+      <label>ผู้ถอด <input name="taken_by" value="{{ line.taken_by }}"></label>
+      <label>วันที่ถอด <input name="taken_date" value="{{ line.taken_date }}"></label>
+      <button type="submit">บันทึกรายการ</button>
+      <button class="danger" formaction="{{ url_for('delete_takeoff', pid=project.id, item_id=line.id) }}">ลบ</button>
+    </form>
+  {% endfor %}
+  <h3>เพิ่มรายการ</h3>
+  <form method="post" action="{{ url_for('save_takeoff', pid=project.id) }}" class="grid">
+    <label>หมวด
+      <select name="category_id">
+        <option value="">ไม่ระบุ</option>
+        {% for item in categories %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>รายการ <input name="description" required></label>
+    <label>หน่วย <input name="unit" required></label>
+    <label>จำนวน <input name="quantity" value="0"></label>
+    <label>สูตร <input name="formula"></label>
+    <label>รหัสวัสดุ <input name="material_code"></label>
+    <label>ของเผื่อ % <input name="waste_pct" value="5"></label>
+    <label>เผื่อเข้าตู้ <input name="makeup_qty" value="0"></label>
+    <label>ชั้น/โซน <input name="floor_zone"></label>
+    <label>อ้างอิงแบบ <input name="ref_drawing"></label>
+    <label>โหมดแรง
+      <select name="labor_mode">{% for key, label in labor_modes %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>แรงต่อหน่วย <input name="labor_unit" value="0"></label>
+    <label>ความยาก <input name="difficulty" value="1"></label>
+    <label>ผู้ถอด <input name="taken_by"></label>
+    <button type="submit">เพิ่มรายการถอด</button>
+  </form>
+</section>
+
+<section class="step" id="step-6">
+  <h2>6. วัสดุและราคา</h2>
+  {% for warning in summary.warnings %}<p class="flash err">{{ warning }}</p>{% endfor %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>รหัส</th><th>รายการ</th><th>สั่งซื้อ</th><th>ผู้ขาย</th><th>ราคา</th><th>ส่วนลด %</th><th class="num">ค่าวัสดุ</th></tr></thead>
+      <tbody>
+        {% for item in summary.materials %}
+          <tr>
+            <td>{{ item.code or "-" }}</td>
+            <td>{{ item.description }}</td>
+            <td>{{ item.order_qty|qty }} {{ item.unit }}</td>
+            <td>{{ item.supplier or "ยังไม่มีราคา" }}</td>
+            <td>{{ item.unit_price }}{% if item.price_old %} <span class="tag">ราคาเก่า</span>{% endif %}</td>
+            <td>{{ item.discount_pct }}</td>
+            <td class="num">{{ item.material_cost|money }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <h3>ผู้ขาย</h3>
+  <ul>
+    {% for item in suppliers %}
+      <li class="inline">{{ item.name }}
+        <form method="post" action="{{ url_for('delete_supplier', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form>
+      </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="{{ url_for('add_supplier', pid=project.id) }}" class="inline">
+    <input name="name" placeholder="ชื่อผู้ขาย" required>
+    <button type="submit">เพิ่มผู้ขาย</button>
+  </form>
+  <h3>ใบราคา</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>รหัส</th><th>ผู้ขาย</th><th class="num">ราคา</th><th>วันที่</th><th>ใช้</th><th></th></tr></thead>
+      <tbody>
+        {% for item in quotes %}
+          <tr>
+            <td>{{ item.material_code }} {{ item.description }}</td>
+            <td>{{ item.supplier_name }}</td>
+            <td class="num">{{ item.unit_price }}{% if item.discount_pct != '0' %} (−{{ item.discount_pct }}%){% endif %}</td>
+            <td>{{ item.quote_date }}{% if item.old %} <span class="tag">ราคาเก่า</span>{% endif %}</td>
+            <td>{% if item.selected %}ใช้อยู่{% else %}
+              <form method="post" action="{{ url_for('choose_quote', pid=project.id, item_id=item.id) }}"><button type="submit">ใช้ราคานี้</button></form>
+            {% endif %}</td>
+            <td><form method="post" action="{{ url_for('delete_quote', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="{{ url_for('add_quote', pid=project.id) }}" class="grid">
+    <label>รหัสวัสดุ <input name="material_code" required></label>
+    <label>รายการ <input name="description"></label>
+    <label>หน่วย <input name="unit"></label>
+    <label>ผู้ขาย
+      <select name="supplier_id">
+        <option value="">ไม่ระบุ</option>
+        {% for item in suppliers %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>ราคาต่อหน่วย <input name="unit_price" required></label>
+    <label>ส่วนลด % <input name="discount_pct" value="0"></label>
+    <label>วันที่ราคา <input name="quote_date" type="date"></label>
+    <label>หมายเหตุ <input name="notes"></label>
+    <label class="inline"><input type="checkbox" name="use_price"> ใช้ราคานี้</label>
+    <button type="submit">บันทึกราคา</button>
+  </form>
+</section>
+
+<section class="step" id="step-7">
+  <h2>7. ค่าแรง</h2>
+  <p>ชั่วโมง = จำนวน × ชั่วโมงต่อหน่วย × ความยาก แล้วคูณอัตราต่อชั่วโมง หรือใช้บาทต่อหน่วย × ความยาก</p>
+  <p>ค่าแรงรวม <strong id="labor-total">{{ totals.labor_total|money }}</strong> บาท</p>
+  <form method="post" action="{{ url_for('save_pricing', pid=project.id) }}" class="inline">
+    <input type="hidden" name="pricing_mode" value="{{ project.pricing_mode }}">
+    <input type="hidden" name="overhead_pct" value="{{ project.overhead_pct }}">
+    <input type="hidden" name="risk_pct" value="{{ project.risk_pct }}">
+    <input type="hidden" name="contingency_pct" value="{{ project.contingency_pct }}">
+    <input type="hidden" name="profit_pct" value="{{ project.profit_pct }}">
+    <input type="hidden" name="vat_pct" value="{{ project.vat_pct }}">
+    <input type="hidden" name="factor_f" value="{{ project.factor_f }}">
+    {% if project.markup_compound %}<input type="hidden" name="markup_compound" value="1">{% endif %}
+    <label>อัตราค่าแรงบาทต่อชั่วโมง <input name="labor_rate_per_hour" value="{{ project.labor_rate_per_hour }}"></label>
+    <button type="submit">บันทึกอัตราค่าแรง</button>
+  </form>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>รายการ</th><th>โหมด</th><th>ต่อหน่วย</th><th>ความยาก</th><th class="num">ชั่วโมง</th><th class="num">ค่าแรง</th></tr></thead>
+      <tbody>
+        {% for line in summary.lines %}
+          <tr>
+            <td>{{ line.description }}</td>
+            <td>{% if line.labor_mode == 'per_unit' %}บาทต่อหน่วย{% else %}ชั่วโมงต่อหน่วย{% endif %}</td>
+            <td>{{ line.labor_unit }}</td>
+            <td>{{ line.difficulty }}</td>
+            <td class="num">{{ line.labor_hours|qty }}</td>
+            <td class="num">{{ line.labor_cost|money }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="step" id="step-8">
+  <h2>8. สรุปต้นทุน</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>หมวด</th><th class="num">วัสดุ</th><th class="num">ค่าแรง</th><th class="num">เครื่องจักร</th><th class="num">รวม</th></tr></thead>
+      <tbody>
+        {% for row in summary.categories %}
+          <tr>
+            <td>{{ row.name }} {% if row.name_th %}<span class="muted">{{ row.name_th }}</span>{% endif %}</td>
+            <td class="num">{{ row.material|money }}</td>
+            <td class="num">{{ row.labor|money }}</td>
+            <td class="num">{{ row.equipment|money }}</td>
+            <td class="num">{{ row.direct|money }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="totals">
+    <div>ทางตรง<strong>{{ totals.direct_total|money }}</strong></div>
+    <div>ทางอ้อม<strong>{{ totals.indirect_total|money }}</strong></div>
+    <div>ต้นทุนรวม<strong>{{ totals.cost_total|money }}</strong></div>
+  </div>
+  <h3>เครื่องจักร / อุปกรณ์</h3>
+  <ul>{% for item in equipment %}<li class="inline">{{ item.description }} {{ item.amount|money }}
+    <form method="post" action="{{ url_for('delete_equipment', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form>
+  </li>{% endfor %}</ul>
+  <form method="post" action="{{ url_for('add_equipment', pid=project.id) }}" class="grid">
+    <label>รายการ <input name="description" required></label>
+    <label>จำนวนเงิน <input name="amount" required></label>
+    <label>หมวด
+      <select name="category_id"><option value="">ไม่ระบุ</option>{% for item in categories %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+    </label>
+    <button type="submit">เพิ่ม</button>
+  </form>
+  <h3>ค่าใช้จ่ายทางอ้อม</h3>
+  <ul>{% for item in indirect %}<li class="inline">{{ item.description }} {{ item.amount|money }}
+    <form method="post" action="{{ url_for('delete_indirect', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form>
+  </li>{% endfor %}</ul>
+  <form method="post" action="{{ url_for('add_indirect', pid=project.id) }}" class="grid">
+    <label>รายการ <input name="description" required></label>
+    <label>จำนวนเงิน <input name="amount" required></label>
+    <button type="submit">เพิ่ม</button>
+  </form>
+</section>
+
+<section class="step" id="step-9">
+  <h2>9. ความเสี่ยงและราคาขาย</h2>
+  <p class="muted">ต้นทุนรวมตามสเปกยังไม่รวมค่าเผื่อความเสี่ยง ค่าเผื่อเป็นเงินบาทถูกบวกหลังคิดเปอร์เซ็นต์ หรือหลัง Factor F แล้วจึงคิด VAT เปอร์เซ็นต์ความเสี่ยงเป็นคนละช่องกับค่าเผื่อบาท โครงการตัวอย่างตั้งเปอร์เซ็นต์ความเสี่ยงเป็น 0 เพราะใส่ค่าเผื่อ 10,000 บาทแล้ว</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>ความเสี่ยง</th><th>โอกาส</th><th>ผลกระทบ</th><th>คะแนน</th><th class="num">ค่าเผื่อ</th><th>ทางรับมือ</th><th></th></tr></thead>
+      <tbody>
+        {% for item in risks %}
+          <tr>
+            <td>{{ item.description }}</td>
+            <td>{{ item.likelihood }}</td>
+            <td>{{ item.impact }}</td>
+            <td>{{ item.likelihood * item.impact }}</td>
+            <td class="num">{{ item.allowance|money }}</td>
+            <td>{{ item.mitigation }}</td>
+            <td><form method="post" action="{{ url_for('delete_risk', pid=project.id, item_id=item.id) }}"><button class="danger">ลบ</button></form></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="{{ url_for('add_risk', pid=project.id) }}" class="grid">
+    <label>รายละเอียด <input name="description" required></label>
+    <label>หมวด
+      <select name="category_id"><option value="">ไม่ระบุ</option>{% for item in categories %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+    </label>
+    <label>โอกาส 1-5 <input name="likelihood" value="3" required></label>
+    <label>ผลกระทบ 1-5 <input name="impact" value="3" required></label>
+    <label>ค่าเผื่อบาท <input name="allowance" value="0"></label>
+    <label>ทางรับมือ <input name="mitigation"></label>
+    <button type="submit">เพิ่มความเสี่ยง</button>
+  </form>
+  <form method="post" action="{{ url_for('save_pricing', pid=project.id) }}" class="grid">
+    <label>โหมด
+      <select name="pricing_mode">
+        <option value="markup" {% if project.pricing_mode != 'factor_f' %}selected{% endif %}>บวกเปอร์เซ็นต์</option>
+        <option value="factor_f" {% if project.pricing_mode == 'factor_f' %}selected{% endif %}>Factor F งานราชการ</option>
+      </select>
+    </label>
+    <label>Overhead % <input name="overhead_pct" value="{{ project.overhead_pct }}"></label>
+    <label>Risk % <input name="risk_pct" value="{{ project.risk_pct }}"></label>
+    <label>Contingency % <input name="contingency_pct" value="{{ project.contingency_pct }}"></label>
+    <label>Profit % <input name="profit_pct" value="{{ project.profit_pct }}"></label>
+    <label>VAT % <input name="vat_pct" value="{{ project.vat_pct }}"></label>
+    <label>Factor F <input name="factor_f" value="{{ project.factor_f }}"></label>
+    <label>ค่าแรงบาท/ชม. <input name="labor_rate_per_hour" value="{{ project.labor_rate_per_hour }}"></label>
+    <label class="inline"><input type="checkbox" name="markup_compound" {% if project.markup_compound %}checked{% endif %}> ทบต้นเปอร์เซ็นต์</label>
+    <button type="submit">บันทึกราคาขาย</button>
+  </form>
+  <div class="totals">
+    <div>หลังเปอร์เซ็นต์<strong>{{ totals.after_markup|money }}</strong></div>
+    <div>โหมดเปอร์เซ็นต์รวม VAT<strong id="markup-grand">{{ totals.grand_total|money }}</strong></div>
+    <div>Factor F ก่อนบวกค่าเผื่อ<strong id="factor-pure">{{ totals.factor_pure|money }}</strong></div>
+    <div>โหมด Factor F รวม VAT<strong id="factor-grand">{{ totals.factor_grand|money }}</strong></div>
+  </div>
+</section>
+
+<section class="step" id="step-10">
+  <h2>10. ใบเสนอราคา</h2>
+  <p class="muted">แต่ละรุ่นเก็บตัวเลขไว้ตอนที่กดออกใบ แก้ถอดปริมาณทีหลังไม่เปลี่ยนใบเก่า</p>
+  <form method="post" action="{{ url_for('add_quotation', pid=project.id) }}" class="grid">
+    <label>สถานะ
+      <select name="status">{% for item in statuses %}<option value="{{ item }}">{{ item|status_th }}</option>{% endfor %}</select>
+    </label>
+    <label>ผู้ตรวจทาน <input name="reviewer"></label>
+    <label>หมายเหตุในใบ <input name="notes"></label>
+    <div class="checks">
+      {% for key, label in checks %}
+        <label class="inline"><input type="checkbox" name="{{ key }}"> {{ label }}</label>
+      {% endfor %}
+    </div>
+    <button type="submit">ออกใบเสนอราคารุ่นใหม่</button>
+  </form>
+  {% for item in quotations %}
+    <article class="line-card">
+      <h3>รุ่น {{ item.version }} · {{ item.status|status_th }} · {{ item.grand|money }} บาท</h3>
+      <p class="muted">{{ item.created_at }} {% if item.reviewer %}ผู้ตรวจทาน {{ item.reviewer }}{% endif %}</p>
+      <p class="inline">
+        <a class="button" href="{{ url_for('quotation_pdf', pid=project.id, qid=item.id) }}">PDF</a>
+        <a class="button" href="{{ url_for('quotation_xlsx', pid=project.id, qid=item.id) }}">Excel</a>
+      </p>
+      <form method="post" action="{{ url_for('quotation_status', pid=project.id, qid=item.id) }}" class="grid">
+        <label>สถานะ
+          <select name="status">{% for status in statuses %}<option value="{{ status }}" {% if item.status == status %}selected{% endif %}>{{ status|status_th }}</option>{% endfor %}</select>
+        </label>
+        <label>ผู้ตรวจทาน <input name="reviewer" value="{{ item.reviewer }}"></label>
+        <div class="checks">
+          {% for key, label in checks %}
+            <label class="inline"><input type="checkbox" name="{{ key }}" {% if item.checks.get(key) %}checked{% endif %}> {{ label }}</label>
+          {% endfor %}
+        </div>
+        <button type="submit">ปรับสถานะ</button>
+      </form>
+    </article>
+  {% endfor %}
+</section>
+{% endblock %}

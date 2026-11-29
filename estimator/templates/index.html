@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}โครงการ — Electrical Estimator{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>โครงการ</h1>
+  <p>โปรแกรมพาทำครบ 10 ขั้น ตั้งแต่รับเอกสารจนออกใบเสนอราคา ตัวเลขตั้งต้นในโครงการตัวอย่างเป็นตัวเลขสมมติ</p>
+  {% if cards %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>โครงการ</th><th>ลูกค้า</th><th>วันยื่นซอง</th><th class="num">ราคารวมปัจจุบัน</th></tr>
+        </thead>
+        <tbody>
+          {% for card in cards %}
+            <tr>
+              <td><a href="{{ url_for('project_page', pid=card.project.id) }}">{{ card.project.name }}</a>{% if card.project.is_sample %} <span class="tag">ตัวอย่าง</span>{% endif %}</td>
+              <td>{{ card.project.client }}</td>
+              <td>{{ card.project.bid_date }}</td>
+              <td class="num">{{ card.grand|money }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>ยังไม่มีโครงการ</p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>สร้างโครงการใหม่</h2>
+  <form method="post" action="{{ url_for('create') }}" class="grid">
+    <label>ชื่อโครงการ <input name="name" required></label>
+    <label>ลูกค้า <input name="client"></label>
+    <label>วันยื่นซอง <input name="bid_date" type="date"></label>
+    <label>สถานที่ <input name="location"></label>
+    <button type="submit">สร้างโครงการ</button>
+  </form>
+</section>
+{% endblock %}
